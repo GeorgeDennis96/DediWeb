@@ -38,7 +38,7 @@
     public List<PlayerModel> Players { get; set; } = new List<PlayerModel>();
     bool _loading = true;
     private string searchString1 = string.Empty;
-    private PlayerModel selectedItem1 = null;
+    private PlayerModel selectedItem1 = new();
 
     // Mock data for now, but this should be replaced with actual data from the database.
     protected override async Task OnInitializedAsync()

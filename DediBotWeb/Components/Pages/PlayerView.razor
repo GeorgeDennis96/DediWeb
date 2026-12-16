@@ -13,7 +13,7 @@
     <MudGrid>
         <MudItem xs="12">
             <MudItem xs="2">
-                <MudChart ChartType="ChartType.Donut" ChartSeries="@data.AsChartDataSet()" ChartOptions="@_chartOptions" Width="100%" Height="300px" ChartLabels="@labels">
+                <MudChart ChartType="ChartType.Donut" ChartSeries="@data?.AsChartDataSet()" ChartOptions="@_chartOptions" Width="100%" Height="300px" ChartLabels="@labels">
                     <CustomGraphics>
                         <text class="mud-donut-text mud-typography-h3" x="30%" y="55%">@($"{@Player.WinRate}%")</text>
                     </CustomGraphics>
@@ -25,12 +25,12 @@
 
 @code {
     [Parameter]
-    public string playerid { get; set; }
+    public string playerid { get; set; } = string.Empty;
     private PlayerModel? Player { get; set; }
-    private double[] data;
-    public string[] labels = { "Wins", "Loss" };
+    private double[]? data;
+    private readonly string[]? labels = { "Wins", "Loss" };
 
-    private DonutChartOptions _chartOptions = new DonutChartOptions
+    private readonly DonutChartOptions _chartOptions = new DonutChartOptions
     {
         ShowValues = true,
         ShowLegend = true,

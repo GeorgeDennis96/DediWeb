@@ -13,22 +13,22 @@
                     <MudCardHeader>
                         <CardHeaderContent>
                             <MudText Align="Align.Center" Typo="Typo.body1">
-                                <MudChip Text="@TopPlayer.Username" Class="justify-content-center" T="string" Icon="@Icons.Custom.Uncategorized.ChessKing" Variant="Variant.Outlined" Color="Color.Warning" />
+                                <MudChip Text="@TopPlayer?.Username" Class="justify-content-center" T="string" Icon="@Icons.Custom.Uncategorized.ChessKing" Variant="Variant.Outlined" Color="Color.Warning" />
                             </MudText>
-                            <MudText Align="Align.Center" Typo="Typo.body1">Balance: @TopPlayer.Balance</MudText>
-                            <MudText Align="Align.Center" Typo="Typo.body1">Win rate: @TopPlayer.WinRate</MudText>
+                            <MudText Align="Align.Center" Typo="Typo.body1">Balance: @TopPlayer?.Balance</MudText>
+                            <MudText Align="Align.Center" Typo="Typo.body1">Win rate: @TopPlayer?.WinRate</MudText>
                             <MudText Align="Align.Center" Typo="Typo.body1">Rank: 1</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardActions Class="justify-content-center">
-                        <MudIconButton Icon="@Icons.Material.Filled.Pageview" OnClick="(() => ViewPlayer(TopPlayer.InternalId))" Color="Color.Default" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Pageview" OnClick="(() => ViewPlayer(TopPlayer?.InternalId ?? Guid.Empty))" Color="Color.Default" />
                     </MudCardActions>
                 </MudCard>
             </MudItem>
         </MudGrid>
         <MudDivider DividerType="DividerType.Middle" Class="my-6" />
         <MudGrid Spacing="6" Justify="Justify.Center">
-            @for (int i = 0; i < Players.Count; i++)
+            @for (int i = 0; i < Players?.Count; i++)
             {
                 int localindex = i;
                 int rank = i + 2; // Since the top player is already displayed, we start from rank 2
@@ -56,14 +56,18 @@
     [Parameter, EditorRequired]
     public int amount { get; set; }
 
-    private List<PlayerModel> Players { get; set; }
-    private PlayerModel TopPlayer { get; set; }
+    private List<PlayerModel>? Players { get; set; } = new();
+    private PlayerModel? TopPlayer { get; set; } = new();
 
     protected override async Task OnInitializedAsync()
     {
         if (amount > 1000) amount = 1000; // Set a limit
         Players = await rankingService.LoadTopPlayers(amount);
-        if (Players.Count > 0) TopPlayer = Players[0]; Players.Remove(TopPlayer);
+        if (Players.Count > 0)
+        {
+            TopPlayer = Players[0]; 
+            Players.Remove(TopPlayer);
+        }
     }
 
     public void ViewPlayer(Guid id)

@@ -38,7 +38,7 @@
     <MudButton Disabled="IsDndStatus" Variant="Variant.Filled" onclick="(() => ChangeBotStatus(UserStatus.DoNotDisturb))" Color="MudBlazor.Color.Secondary">DND</MudButton>
     <MudButton Disabled="IsInvisibleStatus" Variant="Variant.Filled" onclick="(() => ChangeBotStatus(UserStatus.Invisible))" Color="MudBlazor.Color.Primary">Invisible</MudButton>
 
-@*     
+    @*     
      NOTE - Setting these statuses is not possible for bots, so we disable the buttons for them..
     <MudButton Variant="Variant.Filled" onclick="(() => ChangeBotStatus(UserStatus.AFK))" Color="MudBlazor.Color.Primary">AFK</MudButton>
     <MudButton Variant="Variant.Filled" onclick="(() => ChangeBotStatus(UserStatus.Offline))" Color="MudBlazor.Color.Primary">Offline</MudButton> 

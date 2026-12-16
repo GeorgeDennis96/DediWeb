@@ -11,8 +11,8 @@ namespace DediBotWeb.Services
     {
         private readonly DiscordSocketClient _client;
         private readonly IPlayerRepo _dbDataAccess;
-        private List<SlashCommand> SlashCommands = new();
-        private static List<GameInstanceInfo> GameInstanceInfos = new(); // Save these in DB if we want to keep track of games when Dedi goes off/on-line?
+        private readonly List<SlashCommand> SlashCommands = [];
+        private static List<GameInstanceInfo> GameInstanceInfos = []; // Save these in DB if we want to keep track of games when Dedi goes off/on-line?
         private const int DailyRewardAmount = 10000;
         private const int WeekendDailyRewardMultiplier = 2;
 
@@ -33,7 +33,7 @@ namespace DediBotWeb.Services
             _client.SlashCommandExecuted += SlashCommandHandler;
             _client.InteractionCreated += ClientOnInteractionCreatedAsync;
 
-            InteractionService _interactionService = new InteractionService(_client.Rest);
+            InteractionService _interactionService = new(_client.Rest);
 
             Discord.Rest.RestApplication appInfo = await _client.GetApplicationInfoAsync();
             Console.WriteLine($"APP ID: {appInfo.Id}");
@@ -88,43 +88,43 @@ namespace DediBotWeb.Services
         private void DefineSlashCommands()
         {
             // Outputs the rules of Dedi..
-            SlashCommand ruleCommand = new SlashCommand("dedirules", "Display the rules of Dedi.", true);
+            SlashCommand ruleCommand = new("dedirules", "Display the rules of Dedi.", true);
             SlashCommands.Add(ruleCommand);
 
             // Register the user..
-            SlashCommand registerCommand = new SlashCommand("dediregister", "Register as a player.", true);
+            SlashCommand registerCommand = new("dediregister", "Register as a player.", true);
             SlashCommands.Add(registerCommand);
 
             // Daily command to claim points..
-            SlashCommand dailyCommand = new SlashCommand("dedidaily", "Claim your daily 10000 points.", true);
+            SlashCommand dailyCommand = new("dedidaily", "Claim your daily 10000 points.", true);
             SlashCommands.Add(dailyCommand);
 
-            // Look up your or someone elses stats..
-            SlashCommand whoCommand = new SlashCommand("dediwho", "Look up your or someone elses stats.", true);
+            // Look up your or someone else's stats..
+            SlashCommand whoCommand = new("dediwho", "Look up your or someone else's stats.", true);
             whoCommand.AddOption("who", "The user to view.", ApplicationCommandOptionType.User, true);
             SlashCommands.Add(whoCommand);
 
             // Initiate the death dice game with an opponent..
-            SlashCommand deathDiceCommand = new SlashCommand("dedi", "Challenge someone to a death dice.", true);
+            SlashCommand deathDiceCommand = new("dedi", "Challenge someone to a death dice.", true);
             deathDiceCommand.AddOption("opponent", "The user you wish to challenge.", ApplicationCommandOptionType.User, true);
             deathDiceCommand.AddOption("wager", "The wager & starting amount of the death dice.", ApplicationCommandOptionType.Number, true);
             SlashCommands.Add(deathDiceCommand);
 
             // Trade points with another user..
-            SlashCommand tradeCommand = new SlashCommand("deditrade", "Trade points with another user.", true);
+            SlashCommand tradeCommand = new("deditrade", "Trade points with another user.", true);
             tradeCommand.AddOption("tradepartner", "The user you wish to trade with.", ApplicationCommandOptionType.User, true);
-            tradeCommand.AddOption("amount", "The amount of points you wish to trade.", ApplicationCommandOptionType.Number, true);
+            tradeCommand.AddOption("amount", "The amount of points you wish to trade.", ApplicationCommandOptionType.Integer, true);
             SlashCommands.Add(tradeCommand);
 
             // Bet on a game..
-            SlashCommand betCommand = new SlashCommand("dedibet", "Bet on a game.", true);
+            SlashCommand betCommand = new("dedibet", "Bet on a game.", true);
             betCommand.AddOption("id", "The game ID.", ApplicationCommandOptionType.String, true);
             betCommand.AddOption("amount", "the amount you would like to bet.", ApplicationCommandOptionType.Integer, true);
             betCommand.AddOption("user", "the user you are betting to win.", ApplicationCommandOptionType.User, true);
             SlashCommands.Add(betCommand);
 
             // Display the top 10 ranking players..
-            SlashCommand rankingCommand = new SlashCommand("dedirankings", "Display the top 10 ranking players.", true);
+            SlashCommand rankingCommand = new("dedirankings", "Display the top 10 ranking players.", true);
             SlashCommands.Add(rankingCommand);
 
         }
@@ -155,66 +155,60 @@ namespace DediBotWeb.Services
                     await HandleRankingCommand(command);
                     break;
                 default:
-                    await HandleUnkownCommand(command);
+                    await HandleUnknownCommand(command);
                     break;
             }
         }
 
         private async Task HandleRankingCommand(SocketSlashCommand command)
         {
-            var builder = new ComponentBuilderV2();
             var topPlayers = await _dbDataAccess.GetTopPlayersAsync(10);
 
-            for (int i = 0; i < topPlayers.Count; i++)
-            {
-                int rankNum = i + 1;
-                builder.WithTextDisplay($"Rank #{rankNum} - {topPlayers[i].Username} - {topPlayers[i].WinRate}% - {topPlayers[i].Balance} points.");
-            }
+            string rankings = string.Join(Environment.NewLine, topPlayers.Select((player, index) => $"Rank #{index + 1} - {player.Username} - {player.WinRate}% - {player.Balance} points."));
+
+            var builder = new ComponentBuilderV2().WithTextDisplay(rankings);
+
             await command.RespondAsync(components: builder.Build());
         }
 
         private async Task HandleTradeCommand(SocketSlashCommand command)
         {
-            SocketUser tradePartner = (SocketUser)command.Data.Options.Where(x => x.Name == "tradepartner").FirstOrDefault().Value;
-            double number = (double)command.Data.Options.Where(x => x.Name == "amount").FirstOrDefault().Value;
-            int amount = (int)number;
+            SocketSlashCommandDataOption tradePartnerOption = command.Data.Options.First(option => option.Name == "tradepartner");
+            SocketSlashCommandDataOption amountOption = command.Data.Options.First(option => option.Name == "amount");
 
-            if (amount < 0)
-            {
-                await command.RespondAsync("You can't trade a negative number..", ephemeral: true);
-                return;
-            }
+            SocketUser tradePartner = (SocketUser)tradePartnerOption.Value;
+            int amount = Convert.ToInt32(amountOption.Value);
 
-            if (amount > 0)
-            {
-                PlayerModel? whoDbModel = await _dbDataAccess.GetPlayerByDiscordIdAsync(command.User.Id);
-                PlayerModel? tradePartnerDbModel = await _dbDataAccess.GetPlayerByDiscordIdAsync(tradePartner.Id);
-
-                if (whoDbModel is null || tradePartnerDbModel is null)
-                {
-                    await command.RespondAsync("One or both users are not registered.", ephemeral: true);
-                    return;
-                }
-                if (whoDbModel.Balance < amount)
-                {
-                    await command.RespondAsync("You do not have enough points to make that trade.", ephemeral: true);
-                    return;
-                }
-
-                whoDbModel.Balance -= amount;
-                tradePartnerDbModel.Balance += amount;
-
-                await _dbDataAccess.UpdatePlayerAsync(whoDbModel);
-                await _dbDataAccess.UpdatePlayerAsync(tradePartnerDbModel);
-
-                Console.WriteLine($"{command.User.Mention} traded {amount} points to {tradePartner.Username}.");
-                await command.RespondAsync($"{command.User.Mention} traded {amount} points to {tradePartner.Username}.");
-            }
-            else
+            if (amount <= 0)
             {
                 await command.RespondAsync("You can only trade a positive amount of points.", ephemeral: true);
                 return;
             }
+
+            PlayerModel? sender = await _dbDataAccess.GetPlayerByDiscordIdAsync(command.User.Id);
+            PlayerModel? recipient = await _dbDataAccess.GetPlayerByDiscordIdAsync(tradePartner.Id);
+
+            if (sender is null || recipient is null)
+            {
+                await command.RespondAsync("One or both users are not registered.", ephemeral: true);
+                return;
+            }
+
+            if (sender.Balance < amount)
+            {
+                await command.RespondAsync("You do not have enough points to make that trade.", ephemeral: true);
+                return;
+            }
+
+            sender.Balance -= amount;
+            recipient.Balance += amount;
+
+            await _dbDataAccess.UpdatePlayerAsync(sender);
+            await _dbDataAccess.UpdatePlayerAsync(recipient);
+
+            string response = $"{command.User.Mention} traded {amount} points to {tradePartner.Username}.";
+            Console.WriteLine(response);
+            await command.RespondAsync(response);
         }
 
         private async Task HandleRulesCommand(SocketSlashCommand command)
@@ -224,21 +218,8 @@ namespace DediBotWeb.Services
 
         private async Task HandleRegister(SocketSlashCommand command)
         {
-            //await _dbDataAccess.AddPlayerAsync(new PlayerModel() { DiscordId = command.User.Id, Balance = 25000, Username = command.User.Username });
-            //await command.RespondAsync("You have registered.", ephemeral: true);
-
-            var guild = _client.Guilds.ToList();
-            await guild.Where(x => x.Id == 1515803945346531358).First().CreateVoiceChannelAsync("DediBot Voice Channel", x =>
-            {
-                x.Bitrate = 64000;
-                x.UserLimit = 2;
-                x.Name = "Date Night";
-                x.PermissionOverwrites = new List<Overwrite>
-                {
-                    new Overwrite(command.User.Id, PermissionTarget.User, new OverwritePermissions(viewChannel: PermValue.Allow)),
-                };
-            });
-
+            await _dbDataAccess.AddPlayerAsync(new PlayerModel() { DiscordId = command.User.Id, Balance = 25000, Username = command.User.Username });
+            await command.RespondAsync("You have registered.", ephemeral: true);
         }
 
         private async Task HandleDailyCommand(SocketSlashCommand command)
@@ -253,7 +234,6 @@ namespace DediBotWeb.Services
             if (whoDbModel.DailyClaimedAt.Date == DateTime.Today)
             {
                 await command.RespondAsync("You have already claimed your daily points today, come back tomorrow!", ephemeral: true);
-                return;
             }
             else
             {
@@ -267,9 +247,10 @@ namespace DediBotWeb.Services
                 await command.RespondAsync($"You have claimed your daily points of {awardAmount}, your balance is now {whoDbModel.Balance}", ephemeral: true);
             }
         }
+
         private async Task HandleWhoCommand(SocketSlashCommand command)
         {
-            SocketUser who = (SocketUser)command.Data.Options.Where(x => x.Name == "who").FirstOrDefault().Value;
+            SocketUser who = (SocketUser)command.Data.Options.FirstOrDefault(x => x.Name == "who").Value;
             PlayerModel? whoDbModel = await _dbDataAccess.GetPlayerByDiscordIdAsync(who.Id);
 
             if (whoDbModel is null)
@@ -292,7 +273,7 @@ namespace DediBotWeb.Services
             await command.RespondAsync(embed: embed.Build());
         }
 
-        private async Task HandleUnkownCommand(SocketSlashCommand command)
+        private async Task HandleUnknownCommand(SocketSlashCommand command)
         {
             await command.RespondAsync("I'm not sure what you mean by that, please try again.");
         }
@@ -303,7 +284,7 @@ namespace DediBotWeb.Services
             SocketUser? challenegedUser;
 
             initialUser = command.User;
-            challenegedUser = (SocketUser)command.Data.Options.Where(x => x.Name == "opponent").FirstOrDefault().Value;
+            challenegedUser = (SocketUser)command.Data.Options.FirstOrDefault(x => x.Name == "opponent").Value;
 
             if (initialUser is null || challenegedUser is null)
             {
@@ -317,7 +298,7 @@ namespace DediBotWeb.Services
                 return;
             }
 
-            double number = (double)command.Data.Options.Where(x => x.Name == "wager").FirstOrDefault().Value;
+            double number = (double)command.Data.Options.FirstOrDefault(x => x.Name == "wager").Value;
             int wager = (int)number;
 
             if (wager < 0)
@@ -342,26 +323,28 @@ namespace DediBotWeb.Services
                 return;
             }
 
-            if (!(dbInitialUser.Balance >= wager) || !(dbChallengedUser.Balance >= wager))
+            if (dbInitialUser.Balance >= wager && dbChallengedUser.Balance >= wager)
+            {
+                var AcceptChallengeButton = new ButtonBuilder("Accept", customId: gameInfo.AcceptButtonID);
+                var declineChallengeButton = new ButtonBuilder("Decline", customId: gameInfo.DeclineButtonID);
+                var bettingButton = new ButtonBuilder("Bet", customId: gameInfo.BettingButtonID);
+
+                var builder = new ComponentBuilderV2();
+                builder
+                .WithTextDisplay($"Game ID: {gameInfo.ID}")
+                .WithTextDisplay($"{initialUser.Mention} has challenged {challenegedUser.Mention} to a death dice!")
+                .WithTextDisplay($"Starting Number: {gameInfo.InitialNumber}")
+                .WithActionRow([
+                    AcceptChallengeButton, declineChallengeButton, bettingButton
+                    ]);
+
+                await command.RespondAsync(components: builder.Build());
+            }
+            else
             {
                 await command.RespondAsync("One of the players does not have enough points to make that wager.", ephemeral: true);
                 return;
             }
-
-            var AcceptChallengeButton = new ButtonBuilder("Accept", customId: gameInfo.AcceptButtonID);
-            var declineChallengeButton = new ButtonBuilder("Decline", customId: gameInfo.DeclineButtonID);
-            var bettingButton = new ButtonBuilder("Bet", customId: gameInfo.BettingButtonID);
-
-            var builder = new ComponentBuilderV2();
-            builder
-            .WithTextDisplay($"Game ID: {gameInfo.ID}")
-            .WithTextDisplay($"{initialUser.Mention} has challenged {challenegedUser.Mention} to a death dice!")
-            .WithTextDisplay($"Starting Number: {gameInfo.InitialNumber}")
-            .WithActionRow([
-                AcceptChallengeButton, declineChallengeButton, bettingButton
-                ]);
-
-            await command.RespondAsync(components: builder.Build());
         }
         #endregion
 
@@ -383,14 +366,13 @@ namespace DediBotWeb.Services
 
         private async Task HandleModalComponent(SocketModal modal)
         {
-            GameInstanceInfo? gameInfo = GameInstanceInfos.Where(i => i.ModalID == modal.Data.CustomId).FirstOrDefault();
-            SocketUser user = modal.User;
+            GameInstanceInfo? gameInfo = GameInstanceInfos.FirstOrDefault(i => i.ModalID == modal.Data.CustomId);
+            //SocketUser user = modal.User;
 
 
             if (gameInfo is null)
             {
                 await modal.RespondAsync("Could not find game, aborting..", ephemeral: true);
-                return;
             }
 
 
@@ -414,70 +396,68 @@ namespace DediBotWeb.Services
                 case "roll":
                     await HandleRoll(component, customId);
                     break;
-                case "bet":
-                    await HandleBet(component, customId);
-                    break;
+                //case "bet":
+                //    await HandleBet(component, customId);
+                //    break;
                 default:
                     await component.RespondAsync("Unknown interaction.", ephemeral: true);
                     break;
             }
         }
 
-        private async Task HandleBet(SocketMessageComponent component, string customId)
-        {
-            SocketUser user = component.User;
-            var userModel = await _dbDataAccess.GetPlayerByDiscordIdAsync(user.Id);
+        //private async Task HandleBet(SocketMessageComponent component, string customId)
+        //{
+        //    SocketUser user = component.User;
+        //    var userModel = await _dbDataAccess.GetPlayerByDiscordIdAsync(user.Id);
 
-            var gameInfo = GameInstanceInfos.Where(i => i.BettingButtonID == customId).FirstOrDefault();
+        //    var gameInfo = GameInstanceInfos.Where(i => i.BettingButtonID == customId).FirstOrDefault();
 
-            var optionsList = new List<SelectMenuOptionBuilder>();
-            optionsList.Add(new SelectMenuOptionBuilder { Label = $"{gameInfo.InitialChallenger.Username}", Value = $"{gameInfo.InitialChallenger.Id}" });
-            optionsList.Add(new SelectMenuOptionBuilder { Label = $"{gameInfo.ChallengedUser.Username}", Value = $"{gameInfo.ChallengedUser.Id}" });
+        //    var optionsList = new List<SelectMenuOptionBuilder>();
+        //    optionsList.Add(new SelectMenuOptionBuilder { Label = $"{gameInfo.InitialChallenger.Username}", Value = $"{gameInfo.InitialChallenger.Id}" });
+        //    optionsList.Add(new SelectMenuOptionBuilder { Label = $"{gameInfo.ChallengedUser.Username}", Value = $"{gameInfo.ChallengedUser.Id}" });
 
-            var mb = new ModalBuilder()
-            .WithTitle("Place your bets!")
-            .WithCustomId(gameInfo.ModalID)
-            .AddSelectMenu("Select a user to bet on", "bet_user_select", options: optionsList)
-            .AddTextInput("Bet amount", "bet_amount", placeholder: "5000", style: TextInputStyle.Short);
+        //    var mb = new ModalBuilder()
+        //    .WithTitle("Place your bets!")
+        //    .WithCustomId(gameInfo.ModalID)
+        //    .AddSelectMenu("Select a user to bet on", "bet_user_select", options: optionsList)
+        //    .AddTextInput("Bet amount", "bet_amount", placeholder: "5000", style: TextInputStyle.Short);
 
-            await component.RespondWithModalAsync(mb.Build());
-        }
+        //    await component.RespondWithModalAsync(mb.Build());
+        //}
 
         private async Task HandleRoll(SocketMessageComponent component, string customId)
         {
-            GameInstanceInfo? gameInfo = GameInstanceInfos.Where(i => $"roll-{i.ID.ToString()}" == customId).FirstOrDefault();
-            ulong rollAttemptUser = component.User.Id;
-            ulong whoRolledLast = gameInfo.RollHistory.Last().WhoRolled;
-            ulong initialChallenger = gameInfo.InitialChallenger.Id;
-            ulong challengedUser = gameInfo.ChallengedUser.Id;
+            GameInstanceInfo? gameInfo = GameInstanceInfos.FirstOrDefault(game => $"roll-{game.ID}" == customId);
 
-            if (rollAttemptUser != initialChallenger && rollAttemptUser != challengedUser)
+            if (gameInfo is null)
+            {
+                await component.RespondAsync("Could not find the game.", ephemeral: true);
+                return;
+            }
+
+            if (component.User.Id != gameInfo.InitialChallenger.Id && component.User.Id != gameInfo.ChallengedUser.Id)
             {
                 await component.RespondAsync("You're not that guy pal, you're not that guy.", ephemeral: true);
                 return;
             }
 
-            if (rollAttemptUser == whoRolledLast)
+            if (component.User.Id != gameInfo.WhoRollsNext.Id)
             {
                 await component.RespondAsync("It is not your turn.", ephemeral: true);
                 return;
             }
 
-            if (rollAttemptUser != whoRolledLast)
-            {
-                gameInfo.AddRollHistory(gameInfo.RollHistory.Last().RolledNumber, component.User.Id);
-            }
+            gameInfo.AddRollHistory(gameInfo.RollHistory.Last().RolledNumber, component.User.Id);
 
-            // Update the component..
-            await component.UpdateAsync(x =>
+            await component.UpdateAsync(message =>
             {
-                x.Components = BuildComponentUnsafe(gameInfo).Build();
+                message.Components = BuildComponentUnsafe(gameInfo).Build();
             });
         }
 
-        private async Task HandleDecline(SocketMessageComponent component, string customId)
+        private static async Task HandleDecline(SocketMessageComponent component, string customId)
         {
-            var gameInfo = GameInstanceInfos.Where(i => i.DeclineButtonID == customId).FirstOrDefault();
+            var gameInfo = GameInstanceInfos.FirstOrDefault(i => i.DeclineButtonID == customId);
 
             if (component.User.Id != gameInfo.ChallengedUser.Id)
             {
@@ -498,7 +478,7 @@ namespace DediBotWeb.Services
 
         private async Task HandleAccept(SocketMessageComponent component, string customId)
         {
-            var gameInfo = GameInstanceInfos.Where(i => i.AcceptButtonID == customId).FirstOrDefault();
+            GameInstanceInfo? gameInfo = GameInstanceInfos.FirstOrDefault(i => i.AcceptButtonID == customId);
             if (component.User.Id != gameInfo.ChallengedUser.Id)
             {
                 await component.RespondAsync("You are not playing.", ephemeral: true);
@@ -507,7 +487,7 @@ namespace DediBotWeb.Services
 
             PlayerModel challengerModel = _dbDataAccess.GetPlayerByDiscordIdAsync(gameInfo.InitialChallenger.Id).Result;
             PlayerModel challengedUserModel = _dbDataAccess.GetPlayerByDiscordIdAsync(gameInfo.ChallengedUser.Id).Result;
-            List<PlayerModel> players = new List<PlayerModel>() { challengerModel, challengedUserModel };
+            List<PlayerModel> players = new() { challengerModel, challengedUserModel };
 
             gameInfo.SetState(GameState.InProgress);
             CollectWagerFromPlayers(players, gameInfo);
@@ -522,72 +502,82 @@ namespace DediBotWeb.Services
 
         public ComponentBuilderV2 BuildComponentUnsafe(GameInstanceInfo gameInfo)
         {
-            // This logic can probably be simplified, but for now it works.. I will refactor later..
-
             var builder = new ComponentBuilderV2();
+
             builder.WithTextDisplay($"Starting Number: {gameInfo.InitialNumber}");
 
-            SocketUser rolledUser = gameInfo.InitialChallenger;
+            SocketUser rolledUser = GetRolledUser(gameInfo);
             SocketUser whoRollsNext = gameInfo.WhoRollsNext;
-            if (whoRollsNext == gameInfo.InitialChallenger) rolledUser = gameInfo.ChallengedUser;
 
-            PlayerModel winnerDbInfo = null;
-            PlayerModel loserDbInfo = null;
-
-            if (gameInfo.RollHistory.Where(x => x.RolledNumber == 1).Count() == 1) // Lose condition..
+            var losingRoll = GetLosingRoll(gameInfo);
+            if (losingRoll is not null)
             {
-                foreach (Roll roll in gameInfo.RollHistory)
+                BuildCompletedGame(builder, gameInfo, rolledUser, whoRollsNext);
+            }
+            else
+            {
+                BuildOngoingGame(builder, gameInfo, rolledUser, whoRollsNext);
+            }
+
+            return builder;
+        }
+
+        private void BuildCompletedGame(ComponentBuilderV2 builder, GameInstanceInfo gameInfo, SocketUser rolledUser, SocketUser whoRollsNext)
+        {
+            PlayerModel winnerDbInfo = new();
+            PlayerModel loserDbInfo = new();
+
+            foreach (var roll in gameInfo.RollHistory)
+            {
+                var mention = GetMention(gameInfo, roll.WhoRolled);
+
+                if (roll.IsWinningRoll)
                 {
-                    var mention = string.Empty;
-                    if (roll.WhoRolled == gameInfo.InitialChallenger.Id)
-                        mention = gameInfo.InitialChallenger.Mention;
-                    else if (roll.WhoRolled == gameInfo.ChallengedUser.Id)
-                        mention = gameInfo.ChallengedUser.Mention;
-                    else
-                        mention = $"<@{roll.WhoRolled}>";
+                    gameInfo.SetState(GameState.Completed);
 
-                    if (roll.RolledNumber == 1)
-                    {
-                        gameInfo.SetState(GameState.Completed);
+                    builder.WithTextDisplay($"{mention} rolled a 1.");
 
-                        builder.WithTextDisplay($"{mention} rolled a 1.");
-
-                        ulong loser = roll.WhoRolled;
-                        ulong winner = gameInfo.InitialChallenger.Id == loser ? gameInfo.ChallengedUser.Id : gameInfo.InitialChallenger.Id;
-
-                        winnerDbInfo = _dbDataAccess.GetPlayerByDiscordIdAsync(winner).Result;
-                        loserDbInfo = _dbDataAccess.GetPlayerByDiscordIdAsync(loser).Result;
-
-                        winnerDbInfo = UpdatePlayerStats(winnerDbInfo, gameInfo, didWin: true);
-                        loserDbInfo = UpdatePlayerStats(loserDbInfo, gameInfo, didWin: false);
-
-                        _dbDataAccess.UpdatePlayerAsync(winnerDbInfo);
-                        _dbDataAccess.UpdatePlayerAsync(loserDbInfo);
-                    }
-                    else
-                    {
-                        builder.WithTextDisplay($"{mention} rolled a {roll.RolledNumber}.");
-                    }
+                    (winnerDbInfo, loserDbInfo) = UpdateGameStats(gameInfo, roll.WhoRolled);
                 }
+                else
+                {
+                    builder.WithTextDisplay($"{mention} rolled a {roll.RolledNumber}.");
+                }
+            }
 
-                builder
+            builder
                 .WithTextDisplay($"{rolledUser.Mention} lost.")
                 .WithTextDisplay($"{rolledUser.Mention} now has {loserDbInfo.Balance} points.")
                 .WithTextDisplay($"{whoRollsNext.Mention} now has {winnerDbInfo.Balance} points.");
 
-                GameInstanceInfos.Remove(gameInfo);
-            }
-            else // Lose condition not met.. continue the game..
-            {
-                builder
+            GameInstanceInfos.Remove(gameInfo);
+        }
+
+        private void BuildOngoingGame(ComponentBuilderV2 builder, GameInstanceInfo gameInfo, SocketUser rolledUser, SocketUser whoRollsNext)
+        {
+            builder
                 .WithTextDisplay($"{rolledUser.Mention} rolled a {gameInfo.RollHistory.LastOrDefault().RolledNumber}")
                 .WithTextDisplay($"{whoRollsNext.Mention}'s turn.")
                 .WithActionRow([
                     new ButtonBuilder("Roll", customId: $"roll-{gameInfo.ID}")
                 ]);
-            }
-            return builder;
         }
+        private (PlayerModel Winner, PlayerModel Loser) UpdateGameStats(GameInstanceInfo gameInfo, ulong loserId)
+        {
+            ulong winnerId = gameInfo.InitialChallenger.Id == loserId ? gameInfo.ChallengedUser.Id : gameInfo.InitialChallenger.Id;
+
+            var winner = _dbDataAccess.GetPlayerByDiscordIdAsync(winnerId).Result;
+            var loser = _dbDataAccess.GetPlayerByDiscordIdAsync(loserId).Result;
+
+            winner = UpdatePlayerStats(winner, gameInfo, didWin: true);
+            loser = UpdatePlayerStats(loser, gameInfo, didWin: false);
+
+            _dbDataAccess.UpdatePlayerAsync(winner);
+            _dbDataAccess.UpdatePlayerAsync(loser);
+
+            return (winner, loser);
+        }
+
         #endregion
 
         #region HelperMethods
@@ -622,6 +612,10 @@ namespace DediBotWeb.Services
             GameInstanceInfos.Add(new GameInstanceInfo(startingNumber, initialChallenger, challengedUser));
             return GameInstanceInfos.Last();
         }
+        private SocketUser GetRolledUser(GameInstanceInfo gameInfo)
+        {
+            return gameInfo.WhoRollsNext == gameInfo.InitialChallenger ? gameInfo.ChallengedUser : gameInfo.InitialChallenger;
+        }
 
         public async Task SetStatus(UserStatus status)
         {
@@ -636,6 +630,22 @@ namespace DediBotWeb.Services
         public UserStatus GetStatus()
         {
             return _client.Status;
+        }
+
+        private string GetMention(GameInstanceInfo gameInfo, ulong userId)
+        {
+            if (userId == gameInfo.InitialChallenger.Id)
+                return gameInfo.InitialChallenger.Mention;
+
+            if (userId == gameInfo.ChallengedUser.Id)
+                return gameInfo.ChallengedUser.Mention;
+
+            return $"<@{userId}>";
+        }
+
+        private Roll? GetLosingRoll(GameInstanceInfo gameInfo)
+        {
+            return gameInfo.RollHistory.FirstOrDefault(x => x.RolledNumber == 1);
         }
         #endregion
     }
